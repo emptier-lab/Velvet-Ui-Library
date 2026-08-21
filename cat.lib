@@ -16,7 +16,37 @@ do
         end
     })
 
+    local connections = {}
+    local ownerconnections = setmetatable({}, { __mode = "k" })
     local utility = {}
+
+    function utility.connect(signal, callback, owner)
+        local connection = signal:Connect(callback)
+        table.insert(connections, connection)
+        if owner then
+            ownerconnections[owner] = ownerconnections[owner] or {}
+            table.insert(ownerconnections[owner], connection)
+        end
+        return connection
+    end
+
+    function utility.disconnectowner(owner)
+        local owned = ownerconnections[owner]
+        if not owned then
+            return
+        end
+
+        for _, connection in next, owned do
+            pcall(function()
+                connection:Disconnect()
+            end)
+            local index = table.find(connections, connection)
+            if index then
+                table.remove(connections, index)
+            end
+        end
+        ownerconnections[owner] = nil
+    end
 
     function utility.randomstring(length)
         local str = ""
@@ -59,29 +89,34 @@ do
     end
 
     function utility.dragify(object, speed)
-        local start, objectPosition, dragging
+        local start, objectAbsolute, dragging
 
         speed = speed or 0
 
-        object.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        utility.connect(object.InputBegan, function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                 dragging = true
                 start = input.Position
-                objectPosition = object.Position
+                objectAbsolute = object.AbsolutePosition
             end
         end)
 
-        object.InputEnded:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        utility.connect(object.InputEnded, function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                 dragging = false
             end
         end)
 
-        services.InputService.InputChanged:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseMovement and dragging then
-                utility.tween(object, { speed }, { Position = UDim2.new(objectPosition.X.Scale, objectPosition.X.Offset + (input.Position - start).X, objectPosition.Y.Scale, objectPosition.Y.Offset + (input.Position - start).Y) })
+        utility.connect(services.InputService.InputChanged, function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local delta = input.Position - start
+                local camera = workspace.CurrentCamera
+                local viewport = camera and camera.ViewportSize or Vector2.new(1920, 1080)
+                local x = math.clamp(objectAbsolute.X + delta.X, 4, math.max(4, viewport.X - object.AbsoluteSize.X - 4))
+                local y = math.clamp(objectAbsolute.Y + delta.Y, 4, math.max(4, viewport.Y - object.AbsoluteSize.Y - 4))
+                utility.tween(object, { speed }, { Position = UDim2.fromOffset(x, y) })
             end
-        end)
+        end, object)
     end
 
     function utility.getrgb(color)
@@ -129,74 +164,79 @@ do
         return anim
     end
 
-    function utility.makevisible(obj, bool)
-        if bool == false then
-            local tween
+    local visibilitystates = setmetatable({}, { __mode = "k" })
 
-            if not obj.ClassName:find("UI") then
-                if obj.ClassName:find("Text") then
-                    tween = utility.tween(obj, { 0.2 }, { BackgroundTransparency = obj.BackgroundTransparency + 1, TextTransparency = obj.TextTransparency + 1, TextStrokeTransparency = obj.TextStrokeTransparency + 1 })
-                elseif obj.ClassName:find("Image") then
-                    tween = utility.tween(obj, { 0.2 }, { BackgroundTransparency = obj.BackgroundTransparency + 1, ImageTransparency = obj.ImageTransparency + 1 })
-                elseif obj.ClassName:find("Scrolling") then
-                    tween = utility.tween(obj, { 0.2 }, { BackgroundTransparency = obj.BackgroundTransparency + 1, ScrollBarImageTransparency = obj.ScrollBarImageTransparency + 1 })
-                else
-                    tween = utility.tween(obj, { 0.2 }, { BackgroundTransparency = obj.BackgroundTransparency + 1 })
-                end
-            end
-
-            tween.Completed:Connect(function()
-                obj.Visible = false
-            end)
-
-            for _, descendant in next, obj:GetDescendants() do
-                if not descendant.ClassName:find("UI") then
-                    if descendant.ClassName:find("Text") then
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency + 1, TextTransparency = descendant.TextTransparency + 1, TextStrokeTransparency = descendant.TextStrokeTransparency + 1 })
-                    elseif descendant.ClassName:find("Image") then
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency + 1, ImageTransparency = descendant.ImageTransparency + 1 })
-                    elseif descendant.ClassName:find("Scrolling") then
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency + 1, ScrollBarImageTransparency = descendant.ScrollBarImageTransparency + 1 })
-                    else
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency + 1 })
-                    end
-                end
-            end
-
-            return tween
-        elseif bool == true then
-            local tween
-
-            if not obj.ClassName:find("UI") then
-                obj.Visible = true
-
-                if obj.ClassName:find("Text") then
-                    tween = utility.tween(obj, { 0.2 }, { BackgroundTransparency = obj.BackgroundTransparency - 1, TextTransparency = obj.TextTransparency - 1, TextStrokeTransparency = obj.TextStrokeTransparency - 1 })
-                elseif obj.ClassName:find("Image") then
-                    tween = utility.tween(obj, { 0.2 }, { BackgroundTransparency = obj.BackgroundTransparency - 1, ImageTransparency = obj.ImageTransparency - 1 })
-                elseif obj.ClassName:find("Scrolling") then
-                    tween = utility.tween(obj, { 0.2 }, { BackgroundTransparency = obj.BackgroundTransparency - 1, ScrollBarImageTransparency = obj.ScrollBarImageTransparency - 1 })
-                else
-                    tween = utility.tween(obj, { 0.2 }, { BackgroundTransparency = obj.BackgroundTransparency - 1 })
-                end
-            end
-
-            for _, descendant in next, obj:GetDescendants() do
-                if not descendant.ClassName:find("UI") then
-                    if descendant.ClassName:find("Text") then
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency - 1, TextTransparency = descendant.TextTransparency - 1, TextStrokeTransparency = descendant.TextStrokeTransparency - 1 })
-                    elseif descendant.ClassName:find("Image") then
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency - 1, ImageTransparency = descendant.ImageTransparency - 1 })
-                    elseif descendant.ClassName:find("Scrolling") then
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency - 1, ScrollBarImageTransparency = descendant.ScrollBarImageTransparency - 1 })
-                    else
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency - 1 })
-                    end
-                end
-            end
-
-            return tween
+    local function transparencyproperties(instance)
+        if not instance:IsA("GuiObject") then
+            return nil
         end
+
+        local properties = {
+            BackgroundTransparency = instance.BackgroundTransparency
+        }
+        if instance:IsA("TextLabel") or instance:IsA("TextButton") or instance:IsA("TextBox") then
+            properties.TextTransparency = instance.TextTransparency
+            properties.TextStrokeTransparency = instance.TextStrokeTransparency
+        end
+        if instance:IsA("ImageLabel") or instance:IsA("ImageButton") then
+            properties.ImageTransparency = instance.ImageTransparency
+        end
+        if instance:IsA("ScrollingFrame") then
+            properties.ScrollBarImageTransparency = instance.ScrollBarImageTransparency
+        end
+        return properties
+    end
+
+    function utility.preparehidden(instance)
+        local original = visibilitystates[instance] or transparencyproperties(instance)
+        if not original then
+            return
+        end
+
+        visibilitystates[instance] = original
+        for property in next, original do
+            instance[property] = 1
+        end
+    end
+
+    function utility.makevisible(obj, visible)
+        local objects = { obj }
+        for _, descendant in next, obj:GetDescendants() do
+            if descendant:IsA("GuiObject") then
+                table.insert(objects, descendant)
+            end
+        end
+
+        obj.Visible = true
+        local rootween
+        for _, instance in next, objects do
+            local original = visibilitystates[instance]
+            if not original then
+                original = transparencyproperties(instance)
+                visibilitystates[instance] = original
+            end
+
+            if original then
+                local target = {}
+                for property, value in next, original do
+                    target[property] = visible and value or 1
+                end
+                local tween = utility.tween(instance, { 0.18 }, target)
+                if instance == obj then
+                    rootween = tween
+                end
+            end
+        end
+
+        if not visible and rootween then
+            utility.connect(rootween.Completed, function()
+                if obj.Parent then
+                    obj.Visible = false
+                end
+            end)
+        end
+
+        return rootween
     end
 
     function utility.updatescrolling(scrolling, list)
@@ -238,107 +278,448 @@ do
         library.accent = accent
 
         for obj, color in next, accentobjects.gradient do
-            obj.Color = color(accent)
+            if obj and obj.Parent then
+                obj.Color = color(accent)
+            else
+                accentobjects.gradient[obj] = nil
+            end
         end
 
-        for _, obj in next, accentobjects.bg do
-            obj.BackgroundColor3 = accent
+        for index = #accentobjects.bg, 1, -1 do
+            local obj = accentobjects.bg[index]
+            if obj and obj.Parent then
+                obj.BackgroundColor3 = accent
+            else
+                table.remove(accentobjects.bg, index)
+            end
         end
 
-        for _, obj in next, accentobjects.text do
-            obj.TextColor3 = accent
+        for index = #accentobjects.text, 1, -1 do
+            local obj = accentobjects.text[index]
+            if obj and obj.Parent then
+                obj.TextColor3 = accent
+            else
+                table.remove(accentobjects.text, index)
+            end
         end
     end
 
     local outlineobjs = {}
 
     function library:ChangeOutline(colors)
-        for _, obj in next, outlineobjs do
-            obj.Color = utility.gradient(colors)
+        library.outline = colors
+        for index = #outlineobjs, 1, -1 do
+            local obj = outlineobjs[index]
+            if obj and obj.Parent then
+                obj.Color = utility.gradient(colors)
+            else
+                table.remove(outlineobjs, index)
+            end
         end
     end
 
-    local gui = utility.create("ScreenGui", {})
+    local gui = utility.create("ScreenGui", {
+        IgnoreGuiInset = true,
+        ResetOnSpawn = false,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        DisplayOrder = 1000
+    })
 
     local flags = {}
 
-    function library:SaveConfig(name, universal)
-        local configtbl = {}
-        local placeid = universal and "universal" or game.PlaceId
+    local function sanitizeconfigname(name)
+        local sanitized = tostring(name or "default"):gsub("[^%w%-_ ]", ""):gsub("^%s+", ""):gsub("%s+$", "")
+        return sanitized ~= "" and sanitized or "default"
+    end
 
-        for flag, _ in next, flags do
+    local function configfolder(universal)
+        return string.format("%s//%s", folder, universal and "universal" or tostring(game.PlaceId))
+    end
+
+    local function configpath(name, universal)
+        return string.format("%s//%s.json", configfolder(universal), sanitizeconfigname(name))
+    end
+
+    local function serializeflags()
+        local values = {}
+
+        for flag in next, flags do
             local value = library.flags[flag]
             if typeof(value) == "EnumItem" then
-                configtbl[flag] = tostring(value)
+                values[flag] = tostring(value)
             elseif typeof(value) == "Color3" then
-                configtbl[flag] = { math.floor(value.R * 255), math.floor(value.G * 255), math.floor(value.B * 255) }
+                values[flag] = { math.floor(value.R * 255), math.floor(value.G * 255), math.floor(value.B * 255) }
             else
-                configtbl[flag] = value
+                values[flag] = value
             end
         end
 
-        local config = services.HttpService:JSONEncode(configtbl)
-        local folderpath = string.format("%s//%s", folder, placeid)
+        return {
+            version = 2,
+            flags = values
+        }
+    end
 
-        if not isfolder(folderpath) then
-            makefolder(folderpath)
+    local function applyconfig(payload)
+        local values = payload.flags or payload
+        if type(values) ~= "table" then
+            return false, "invalid config payload"
         end
 
-        local filepath = string.format("%s//%s.json", folderpath, name)
-        writefile(filepath, config)
+        local applied = 0
+        for flag, value in next, values do
+            local setter = flags[flag]
+            if type(setter) == "function" then
+                local ok = pcall(setter, value)
+                if ok then
+                    applied = applied + 1
+                end
+            end
+        end
+
+        return true, string.format("applied %d values", applied)
+    end
+
+    function library:ExportConfig()
+        local ok, encoded = pcall(services.HttpService.JSONEncode, services.HttpService, serializeflags())
+        if not ok then
+            return false, tostring(encoded)
+        end
+
+        return true, encoded
+    end
+
+    function library:ImportConfig(payload)
+        if type(payload) ~= "string" or payload == "" then
+            return false, "config payload is empty"
+        end
+
+        local ok, decoded = pcall(services.HttpService.JSONDecode, services.HttpService, payload)
+        if not ok then
+            return false, "invalid config json"
+        end
+
+        return applyconfig(decoded)
+    end
+
+    function library:SaveConfig(name, universal)
+        if type(writefile) ~= "function" or type(makefolder) ~= "function" or type(isfolder) ~= "function" then
+            return false, "filesystem unavailable"
+        end
+
+        local ok, config = self:ExportConfig()
+        if not ok then
+            return false, config
+        end
+
+        local folderpath = configfolder(universal)
+        local saved, reason = pcall(function()
+            if not isfolder(folder) then
+                makefolder(folder)
+            end
+            if not isfolder(folderpath) then
+                makefolder(folderpath)
+            end
+            writefile(configpath(name, universal), config)
+        end)
+
+        return saved, saved and sanitizeconfigname(name) or tostring(reason)
     end
 
     function library:DeleteConfig(name, universal)
-        local placeid = universal and "universal" or game.PlaceId
-
-        local folderpath = string.format("%s//%s", folder, placeid)
-
-        if isfolder(folderpath) then
-            local folderpath = string.format("%s//%s", folder, placeid)
-            local filepath = string.format("%s//%s.json", folderpath, name)
-
-            delfile(filepath)
+        if type(delfile) ~= "function" or type(isfile) ~= "function" then
+            return false, "filesystem unavailable"
         end
+
+        local filepath = configpath(name, universal)
+        if not isfile(filepath) then
+            return false, "config not found"
+        end
+
+        local ok, reason = pcall(delfile, filepath)
+        return ok, ok and sanitizeconfigname(name) or tostring(reason)
     end
 
     function library:LoadConfig(name)
-        local placeidfolder = string.format("%s//%s", folder, game.PlaceId)
-        local placeidfile = string.format("%s//%s.json", placeidfolder, name)
-
-        local filepath
-        do
-            if isfolder(placeidfolder) and isfile(placeidfile) then
-                filepath = placeidfile
-            else
-                filepath = string.format("%s//universal//%s.json", folder, name)
-            end
+        if type(readfile) ~= "function" or type(isfile) ~= "function" then
+            return false, "filesystem unavailable"
         end
 
-        local file = readfile(filepath)
-        local config = services.HttpService:JSONDecode(file)
-
-        for flag, v in next, config do
-            local func = flags[flag]
-            func(v)
+        local placefile = configpath(name, false)
+        local universalfile = configpath(name, true)
+        local filepath = isfile(placefile) and placefile or universalfile
+        if not isfile(filepath) then
+            return false, "config not found"
         end
+
+        local ok, content = pcall(readfile, filepath)
+        if not ok then
+            return false, tostring(content)
+        end
+
+        return self:ImportConfig(content)
     end
 
     function library:ListConfigs(universal)
-        local configs = {}
-        local placeidfolder = string.format("%s//%s", folder, game.PlaceId)
-        local universalfolder = folder .. "//universal"
-
-        for _, config in next, (isfolder(placeidfolder) and listfiles(placeidfolder) or {}) do
-            local name = config:gsub(placeidfolder .. "\\", ""):gsub(".json", "")
-            table.insert(configs, name)
+        if type(listfiles) ~= "function" or type(isfolder) ~= "function" then
+            return {}, "filesystem unavailable"
         end
 
-        if universal and isfolder(universalfolder) then
-            for _, config in next, (isfolder(placeidfolder) and listfiles(placeidfolder) or {}) do
-                configs[config:gsub(universalfolder .. "\\", "")] = readfile(config)
+        local configs = {}
+        local seen = {}
+
+        local function collect(path)
+            if not isfolder(path) then
+                return
+            end
+
+            local ok, files = pcall(listfiles, path)
+            if not ok then
+                return
+            end
+
+            for _, filepath in next, files do
+                local name = filepath:match("([^/\\]+)%.json$")
+                if name and not seen[name] then
+                    seen[name] = true
+                    table.insert(configs, name)
+                end
             end
         end
+
+        collect(configfolder(false))
+        if universal then
+            collect(configfolder(true))
+        end
+
+        table.sort(configs, function(a, b)
+            return a:lower() < b:lower()
+        end)
+
         return configs
+    end
+
+    local notificationholder = utility.create("Frame", {
+        ZIndex = 200,
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, -14, 0, 14),
+        Size = UDim2.new(0, 270, 1, -28),
+        BackgroundTransparency = 1,
+        Parent = gui
+    })
+
+    utility.create("UIListLayout", {
+        HorizontalAlignment = Enum.HorizontalAlignment.Right,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 8),
+        Parent = notificationholder
+    })
+
+    function library:Notify(options)
+        options = type(options) == "table" and utility.table(options) or utility.table { title = "Velvet", content = tostring(options or "") }
+        local titletext = tostring(options.title or "Velvet")
+        local contenttext = tostring(options.content or options.text or "")
+        local duration = math.max(1, tonumber(options.duration) or 4)
+        local tone = tostring(options.tone or "info"):lower()
+        local tonecolors = {
+            info = library.accent,
+            success = Color3.fromRGB(74, 222, 128),
+            warning = Color3.fromRGB(250, 204, 21),
+            error = Color3.fromRGB(248, 113, 113)
+        }
+        local tonecolor = tonecolors[tone] or library.accent
+
+        local card = utility.create("Frame", {
+            ZIndex = 201,
+            Size = UDim2.new(1, 0, 0, contenttext ~= "" and 58 or 38),
+            BackgroundColor3 = Color3.fromRGB(20, 20, 24),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Parent = notificationholder
+        })
+
+        utility.create("UICorner", {
+            CornerRadius = UDim.new(0, 5),
+            Parent = card
+        })
+
+        utility.create("UIStroke", {
+            Color = Color3.fromRGB(55, 55, 64),
+            Transparency = 0.2,
+            Thickness = 1,
+            Parent = card
+        })
+
+        utility.create("Frame", {
+            ZIndex = 202,
+            Size = UDim2.new(0, 3, 1, -10),
+            Position = UDim2.new(0, 5, 0, 5),
+            BackgroundColor3 = tonecolor,
+            BorderSizePixel = 0,
+            Parent = card
+        })
+
+        local notificationtitle = utility.create("TextLabel", {
+            ZIndex = 202,
+            Size = UDim2.new(1, -28, 0, 18),
+            Position = UDim2.new(0, 16, 0, 8),
+            BackgroundTransparency = 1,
+            Font = Enum.Font.Code,
+            TextSize = 14,
+            TextColor3 = tonecolor,
+            TextTransparency = 1,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Text = titletext,
+            Parent = card
+        })
+
+        local notificationcontent = utility.create("TextLabel", {
+            ZIndex = 202,
+            Size = UDim2.new(1, -28, 0, 24),
+            Position = UDim2.new(0, 16, 0, 27),
+            BackgroundTransparency = 1,
+            Font = Enum.Font.Code,
+            TextSize = 12,
+            TextWrapped = true,
+            TextColor3 = Color3.fromRGB(190, 190, 198),
+            TextTransparency = 1,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Top,
+            Text = contenttext,
+            Visible = contenttext ~= "",
+            Parent = card
+        })
+
+        utility.tween(card, { 0.18 }, { BackgroundTransparency = 0.04 })
+        utility.tween(notificationtitle, { 0.18 }, { TextTransparency = 0 })
+        utility.tween(notificationcontent, { 0.18 }, { TextTransparency = 0 })
+
+        task.delay(duration, function()
+            if not card.Parent then
+                return
+            end
+
+            utility.tween(card, { 0.18 }, { BackgroundTransparency = 1 })
+            utility.tween(notificationtitle, { 0.18 }, { TextTransparency = 1 })
+            local tween = utility.tween(notificationcontent, { 0.18 }, { TextTransparency = 1 })
+            tween.Completed:Wait()
+            card:Destroy()
+        end)
+
+        return card
+    end
+
+    local tooltip = utility.create("TextLabel", {
+        ZIndex = 300,
+        Size = UDim2.new(0, 220, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = Color3.fromRGB(16, 16, 20),
+        BackgroundTransparency = 0.02,
+        BorderSizePixel = 0,
+        Font = Enum.Font.Code,
+        TextSize = 12,
+        TextWrapped = true,
+        TextColor3 = Color3.fromRGB(220, 220, 226),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        Visible = false,
+        Parent = gui
+    })
+
+    utility.create("UIPadding", {
+        PaddingTop = UDim.new(0, 7),
+        PaddingBottom = UDim.new(0, 7),
+        PaddingLeft = UDim.new(0, 9),
+        PaddingRight = UDim.new(0, 9),
+        Parent = tooltip
+    })
+
+    utility.create("UICorner", {
+        CornerRadius = UDim.new(0, 4),
+        Parent = tooltip
+    })
+
+    utility.create("UIStroke", {
+        Color = Color3.fromRGB(65, 65, 74),
+        Transparency = 0.15,
+        Parent = tooltip
+    })
+
+    utility.connect(services.InputService.InputChanged, function(input)
+        if tooltip.Visible and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local camera = workspace.CurrentCamera
+            local viewport = camera and camera.ViewportSize or Vector2.new(1920, 1080)
+            local x = math.clamp(input.Position.X + 14, 4, math.max(4, viewport.X - tooltip.AbsoluteSize.X - 4))
+            local y = math.clamp(input.Position.Y + 14, 4, math.max(4, viewport.Y - tooltip.AbsoluteSize.Y - 4))
+            tooltip.Position = UDim2.fromOffset(x, y)
+        end
+    end)
+
+    function utility.tooltip(object, text)
+        if type(text) ~= "string" or text == "" then
+            return
+        end
+
+        utility.connect(object.MouseEnter, function()
+            tooltip.Text = text
+            tooltip.Visible = true
+            local mouse = services.InputService:GetMouseLocation()
+            tooltip.Position = UDim2.fromOffset(mouse.X + 14, mouse.Y + 14)
+        end)
+
+        utility.connect(object.MouseLeave, function()
+            tooltip.Visible = false
+        end)
+    end
+
+    function utility.decoratecontrol(handle, holder, getter, setter)
+        local disabled = false
+        local blocker = utility.create("TextButton", {
+            ZIndex = 150,
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundColor3 = Color3.fromRGB(12, 12, 15),
+            BackgroundTransparency = 0.35,
+            BorderSizePixel = 0,
+            AutoButtonColor = false,
+            Active = true,
+            Visible = false,
+            Font = Enum.Font.Code,
+            Text = "disabled",
+            TextColor3 = Color3.fromRGB(125, 125, 136),
+            TextSize = 10,
+            Parent = holder
+        })
+
+        function handle:Get()
+            return getter and getter() or nil
+        end
+
+        if setter and not handle.Set then
+            function handle:Set(value)
+                return setter(value)
+            end
+        end
+
+        function handle:SetVisible(visible)
+            holder.Visible = visible and true or false
+        end
+
+        function handle:SetDisabled(value)
+            disabled = value and true or false
+            blocker.Visible = disabled
+            return disabled
+        end
+
+        function handle:IsDisabled()
+            return disabled
+        end
+
+        function handle:Destroy()
+            utility.disconnectowner(holder)
+            holder:Destroy()
+        end
+
+        return handle
     end
 
     function library:Watermark(options)
@@ -436,10 +817,15 @@ do
         library.outline = outlinecolor
 
         local holder = utility.create("Frame", {
-            Size = UDim2.new(0, sizeX, 0, 24),
+            Size = UDim2.new(0, sizeX, 0, 30),
             BackgroundTransparency = 1,
             Position = utility.getcenter(sizeX, sizeY),
             Parent = gui
+        })
+
+        local scale = utility.create("UIScale", {
+            Scale = math.clamp(tonumber(options.scale) or 1, 0.7, 1.3),
+            Parent = holder
         })
 
         local toggling = false
@@ -459,8 +845,8 @@ do
         utility.dragify(holder)
 
         local title = utility.create("TextLabel", {
-            ZIndex = 5,
-            Size = UDim2.new(0, 0, 1, -2),
+            ZIndex = 30,
+            Size = UDim2.new(0.5, -18, 0, 28),
             BorderColor3 = Color3.fromRGB(50, 50, 50),
             BackgroundTransparency = 1,
             Position = UDim2.new(0, 12, 0, 0),
@@ -476,6 +862,81 @@ do
         })
 
         table.insert(accentobjects.text, title)
+
+        local searchbox = utility.create("TextBox", {
+            ZIndex = 30,
+            AnchorPoint = Vector2.new(1, 0),
+            Size = UDim2.new(0, 150, 0, 20),
+            Position = UDim2.new(1, -58, 0, 4),
+            BackgroundColor3 = Color3.fromRGB(22, 22, 27),
+            BorderSizePixel = 0,
+            ClearTextOnFocus = false,
+            Font = Enum.Font.Code,
+            PlaceholderColor3 = Color3.fromRGB(105, 105, 116),
+            PlaceholderText = "Search controls",
+            Text = "",
+            TextColor3 = Color3.fromRGB(220, 220, 226),
+            TextSize = 12,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Parent = holder
+        })
+
+        utility.create("UIPadding", {
+            PaddingLeft = UDim.new(0, 8),
+            PaddingRight = UDim.new(0, 8),
+            Parent = searchbox
+        })
+
+        utility.create("UICorner", {
+            CornerRadius = UDim.new(0, 4),
+            Parent = searchbox
+        })
+
+        local searchstroke = utility.create("UIStroke", {
+            Color = Color3.fromRGB(54, 54, 64),
+            Transparency = 0.2,
+            Parent = searchbox
+        })
+
+        local minimizebutton = utility.create("TextButton", {
+            ZIndex = 30,
+            AnchorPoint = Vector2.new(1, 0),
+            Size = UDim2.new(0, 22, 0, 20),
+            Position = UDim2.new(1, -30, 0, 4),
+            BackgroundColor3 = Color3.fromRGB(24, 24, 29),
+            BorderSizePixel = 0,
+            AutoButtonColor = false,
+            Font = Enum.Font.Code,
+            Text = "-",
+            TextColor3 = Color3.fromRGB(190, 190, 198),
+            TextSize = 14,
+            Parent = holder
+        })
+
+        utility.create("UICorner", {
+            CornerRadius = UDim.new(0, 4),
+            Parent = minimizebutton
+        })
+
+        local closebutton = utility.create("TextButton", {
+            ZIndex = 30,
+            AnchorPoint = Vector2.new(1, 0),
+            Size = UDim2.new(0, 22, 0, 20),
+            Position = UDim2.new(1, -4, 0, 4),
+            BackgroundColor3 = Color3.fromRGB(24, 24, 29),
+            BorderSizePixel = 0,
+            AutoButtonColor = false,
+            Font = Enum.Font.Code,
+            Text = "X",
+            TextColor3 = Color3.fromRGB(190, 190, 198),
+            TextSize = 12,
+            Parent = holder
+        })
+
+        utility.create("UICorner", {
+            CornerRadius = UDim.new(0, 4),
+            Parent = closebutton
+        })
 
         local main = utility.create("Frame", {
             ZIndex = 2,
@@ -514,9 +975,9 @@ do
 
         local tabs = utility.create("Frame", {
             ZIndex = 4,
-            Size = UDim2.new(1, -16, 1, -30),
+            Size = UDim2.new(1, -16, 1, -38),
             BorderColor3 = Color3.fromRGB(50, 50, 50),
-            Position = UDim2.new(0, 8, 0, 22),
+            Position = UDim2.new(0, 8, 0, 30),
             BorderSizePixel = 0,
             BackgroundColor3 = Color3.fromRGB(255, 255, 255),
             ClipsDescendants = true,
@@ -588,6 +1049,107 @@ do
 
         local firsttab
         local currenttab
+        local minimized = false
+        local controlentries = {}
+        local sectionentries = {}
+
+        local function registercontrol(controlholder, controlname, description, tab, activate, sectionholder)
+            local entry = {
+                holder = controlholder,
+                name = tostring(controlname or ""):lower(),
+                description = tostring(description or ""):lower(),
+                tab = tab,
+                activate = activate,
+                section = sectionholder
+            }
+            table.insert(controlentries, entry)
+            sectionentries[sectionholder] = sectionentries[sectionholder] or {}
+            table.insert(sectionentries[sectionholder], entry)
+            utility.tooltip(controlholder, description)
+            return entry
+        end
+
+        function windowtypes:Search(query)
+            local normalized = tostring(query or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+            local firstmatch
+
+            for _, entry in next, controlentries do
+                local matched = normalized == "" or entry.name:find(normalized, 1, true) or entry.description:find(normalized, 1, true)
+                entry.holder.Visible = matched and true or false
+                if matched and normalized ~= "" and not firstmatch then
+                    firstmatch = entry
+                end
+            end
+
+            for sectionholder, entries in next, sectionentries do
+                local visible = normalized == ""
+                if not visible then
+                    for _, entry in next, entries do
+                        if entry.holder.Visible then
+                            visible = true
+                            break
+                        end
+                    end
+                end
+                sectionholder.Visible = visible
+            end
+
+            if firstmatch and firstmatch.tab ~= currenttab and not switchingtabs then
+                firstmatch.activate()
+            end
+
+            return firstmatch ~= nil or normalized == ""
+        end
+
+        function windowtypes:SetScale(value)
+            scale.Scale = math.clamp(tonumber(value) or 1, 0.7, 1.3)
+            return scale.Scale
+        end
+
+        function windowtypes:SetVisible(visible)
+            local target = visible and true or false
+            if library.toggled == target and holder.Visible == target then
+                return target
+            end
+
+            library.toggled = target
+            utility.makevisible(holder, target)
+            return target
+        end
+
+        function windowtypes:Minimize(value)
+            minimized = value == nil and not minimized or value and true or false
+            tabs.Visible = not minimized
+            main.Size = UDim2.new(1, 0, 0, minimized and 30 or sizeY)
+            minimizebutton.Text = minimized and "+" or "-"
+            return minimized
+        end
+
+        function windowtypes:Destroy()
+            return library:Destroy()
+        end
+
+        utility.connect(searchbox:GetPropertyChangedSignal("Text"), function()
+            windowtypes:Search(searchbox.Text)
+        end)
+
+        utility.connect(searchbox.Focused, function()
+            searchstroke.Color = library.accent
+            searchstroke.Transparency = 0
+        end)
+
+        utility.connect(searchbox.FocusLost, function()
+            searchstroke.Color = Color3.fromRGB(54, 54, 64)
+            searchstroke.Transparency = 0.2
+        end)
+
+        utility.connect(minimizebutton.MouseButton1Click, function()
+            windowtypes:Minimize()
+        end)
+
+        utility.connect(closebutton.MouseButton1Click, function()
+            windowtypes:SetVisible(false)
+        end)
 
         function windowtypes:Page(options)
             options = utility.table(options)
@@ -724,18 +1286,7 @@ do
             tab.DescendantAdded:Connect(function(descendant)
                 if tab ~= currenttab then
                     task.wait()
-                    if not descendant.ClassName:find("UI") then
-                        if descendant.ClassName:find("Text") then
-                            descendant.TextTransparency = descendant.TextTransparency + 1
-                            descendant.TextStrokeTransparency = descendant.TextStrokeTransparency + 1
-                        end
-
-                        if descendant.ClassName:find("Scrolling") then
-                            descendant.ScrollBarImageTransparency = descendant.ScrollBarImageTransparency + 1
-                        end
-
-                        descendant.BackgroundTransparency = descendant.BackgroundTransparency + 1
-                    end
+                    utility.preparehidden(descendant)
                 end
             end)
 
@@ -935,13 +1486,71 @@ do
 
                 utility.updatescrolling(sectioncontent, sectionlist)
 
+                local collapsed = false
+                local collapsebutton = utility.create("TextButton", {
+                    ZIndex = 20,
+                    AnchorPoint = Vector2.new(1, 0),
+                    Size = UDim2.new(0, 18, 0, 18),
+                    Position = UDim2.new(1, -2, 0, 1),
+                    BackgroundTransparency = 1,
+                    AutoButtonColor = false,
+                    Font = Enum.Font.Code,
+                    Text = "-",
+                    TextColor3 = Color3.fromRGB(150, 150, 160),
+                    TextSize = 13,
+                    Parent = section
+                })
+
+                local function updatesectionsize()
+                    if collapsed then
+                        sectionholder.Size = UDim2.new(1, -1, 0, 28)
+                        return
+                    end
+
+                    local height = 0
+                    local count = 0
+                    for _, child in next, sectioncontent:GetChildren() do
+                        if child:IsA("GuiObject") and child.Visible then
+                            count = count + 1
+                            if count <= max then
+                                height = height + child.AbsoluteSize.Y + 2
+                            end
+                        end
+                    end
+                    sectionholder.Size = UDim2.new(1, -1, 0, math.max(28, height + 26))
+                end
+
+                utility.connect(sectionlist:GetPropertyChangedSignal("AbsoluteContentSize"), function()
+                    task.defer(updatesectionsize)
+                end)
+
                 local sectiontypes = utility.table()
+
+                function sectiontypes:Collapse(value)
+                    collapsed = value == nil and not collapsed or value and true or false
+                    sectioncontent.Visible = not collapsed
+                    collapsebutton.Text = collapsed and "+" or "-"
+                    updatesectionsize()
+                    return collapsed
+                end
+
+                function sectiontypes:SetVisible(visible)
+                    sectionholder.Visible = visible and true or false
+                end
+
+                function sectiontypes:Destroy()
+                    sectionholder:Destroy()
+                end
+
+                utility.connect(collapsebutton.MouseButton1Click, function()
+                    sectiontypes:Collapse()
+                end)
 
                 function sectiontypes:Label(options)
                     options = utility.table(options)
                     local name = options.name
 
-                    utility.create("TextLabel", {
+                    local label = utility.create("TextLabel", {
                         ZIndex = 8,
                         Size = UDim2.new(1, 0, 0, 13),
                         BorderColor3 = Color3.fromRGB(50, 50, 50),
@@ -958,15 +1567,24 @@ do
                         Parent = sectioncontent
                     })
 
+                    registercontrol(label, name, options.description, tab, opentab, sectionholder)
+
                     if #sectioncontent:GetChildren() - 1 <= max then
                         sectionholder.Size = UDim2.new(1, -1, 0, sectionlist.AbsoluteContentSize.Y + 28)
                     end
+
+                    local labeltypes = utility.table()
+                    return utility.decoratecontrol(labeltypes, label, function()
+                        return label.Text
+                    end, function(value)
+                        label.Text = tostring(value)
+                    end)
                 end
 
                 function sectiontypes:Button(options)
                     options = utility.table(options)
                     local name = options.name
-                    local callback = options.callback
+                    local callback = options.callback or function() end
 
                     local buttonholder = utility.create("Frame", {
                         Size = UDim2.new(1, -5, 0, 17),
@@ -974,6 +1592,8 @@ do
                         BackgroundColor3 = Color3.fromRGB(255, 255, 255),
                         Parent = sectioncontent
                     })
+
+                    registercontrol(buttonholder, name, options.description, tab, opentab, sectionholder)
 
                     local button = utility.create("TextButton", {
                         ZIndex = 10,
@@ -1042,6 +1662,14 @@ do
                     if #sectioncontent:GetChildren() - 1 <= max then
                         sectionholder.Size = UDim2.new(1, -1, 0, sectionlist.AbsoluteContentSize.Y + 28)
                     end
+
+                    local buttontypes = utility.table()
+
+                    function buttontypes:Press()
+                        return callback()
+                    end
+
+                    return utility.decoratecontrol(buttontypes, buttonholder)
                 end
 
                 function sectiontypes:Toggle(options)
@@ -1061,6 +1689,8 @@ do
                         Font = Enum.Font.SourceSans,
                         Parent = sectioncontent
                     })
+
+                    registercontrol(toggleholder, name, options.description, tab, opentab, sectionholder)
 
                     local togglething = utility.create("TextButton", {
                         ZIndex = 9,
@@ -1202,6 +1832,8 @@ do
                         local togglecallback = colorpickertype and colorpickertype:lower() == "toggle" and newoptions.togglecallback or function() end
                         local flag = newoptions.pointer
                         local callback = newoptions.callback or function() end
+                        local opened = false
+                        local opening = false
 
                         local colorpickerframe = utility.create("Frame", {
                             ZIndex = 9,
@@ -1223,18 +1855,7 @@ do
                         colorpickerframe.DescendantAdded:Connect(function(descendant)
                             if not opened then
                                 task.wait()
-                                if not descendant.ClassName:find("UI") then
-                                    if descendant.ClassName:find("Text") then
-                                        descendant.TextTransparency = descendant.TextTransparency + 1
-                                        descendant.TextStrokeTransparency = descendant.TextStrokeTransparency + 1
-                                    end
-
-                                    if descendant.ClassName:find("Image") then
-                                        descendant.ImageTransparency = descendant.ImageTransparency + 1
-                                    end
-
-                                    descendant.BackgroundTransparency = descendant.BackgroundTransparency + 1
-                                end
+                                utility.preparehidden(descendant)
                             end
                             keepHueVisible(descendant)
                         end)
@@ -1587,9 +2208,6 @@ do
 
                         local colorpickertypes = utility.table()
 
-                        local opened = false
-                        local opening = false
-
                         local function opencolorpicker()
                             if not opening then
                                 opening = true
@@ -1674,13 +2292,13 @@ end
                             end
                         end)
 
-                        services.InputService.InputChanged:Connect(function(input)
+                        utility.connect(services.InputService.InputChanged, function(input)
                             if input.UserInputType == Enum.UserInputType.MouseMovement then
                                 if slidinghue then
                                     updatehue(input)
                                 end
                             end
-                        end)
+                        end, toggleholder)
 
                         local function updatesatval(input)
                             local sizeX = math.clamp((input.Position.X - saturationframe.AbsolutePosition.X) / saturationframe.AbsoluteSize.X, 0, 1)
@@ -1719,13 +2337,13 @@ end
                             end
                         end)
 
-                        services.InputService.InputChanged:Connect(function(input)
+                        utility.connect(services.InputService.InputChanged, function(input)
                             if input.UserInputType == Enum.UserInputType.MouseMovement then
                                 if slidingsaturation then
                                     updatesatval(input)
                                 end
                             end
-                        end)
+                        end, toggleholder)
 
                         local function set(color)
                             if type(color) == "table" then
@@ -1818,13 +2436,17 @@ end
                         function colorpickertypes:Set(color)
                             set(color)
                         end
+
+                        return colorpickertypes
                     end
 
                     if #sectioncontent:GetChildren() - 1 <= max then
                         sectionholder.Size = UDim2.new(1, -1, 0, sectionlist.AbsoluteContentSize.Y + 28)
                     end
 
-                    return toggletypes
+                    return utility.decoratecontrol(toggletypes, toggleholder, function()
+                        return toggled
+                    end, set)
                 end
 
                 function sectiontypes:Box(options)
@@ -1844,6 +2466,8 @@ end
                         BackgroundColor3 = Color3.fromRGB(255, 255, 255),
                         Parent = sectioncontent
                     })
+
+                    registercontrol(boxholder, name, options.description, tab, opentab, sectionholder)
 
                     utility.create("TextLabel", {
                         ZIndex = 7,
@@ -1957,7 +2581,9 @@ end
                         set(str)
                     end
 
-                    return boxtypes
+                    return utility.decoratecontrol(boxtypes, boxholder, function()
+                        return box.Text
+                    end, set)
                 end
 
                 function sectiontypes:Slider(options)
@@ -1977,6 +2603,8 @@ end
                         BackgroundColor3 = Color3.fromRGB(255, 255, 255),
                         Parent = sectioncontent
                     })
+
+                    registercontrol(sliderholder, name, options.description, tab, opentab, sectionholder)
 
                     local slider = utility.create("Frame", {
                         ZIndex = 10,
@@ -2073,6 +2701,7 @@ end
                     end
 
                     local sliding = false
+                    local currentvalue = default
 
                     local function slide(input)
                         local sizeX = math.clamp((input.Position.X - slider.AbsolutePosition.X) / slider.AbsoluteSize.X, 0, 1)
@@ -2082,6 +2711,7 @@ end
                         utility.tween(fill, { newincrement / 80 }, { Size = UDim2.new(newsizeX, 0, 1, 0) })
 
                         local value = math.floor((newsizeX * (slidermax - min) + min) * 20) / 20
+                        currentvalue = value
                         valuelabel.Text = valuetext:gsub("%[value%]", tostring(value))
 
                         if flag then
@@ -2104,13 +2734,13 @@ end
                         end
                     end)
 
-                    services.InputService.InputChanged:Connect(function(input)
+                    utility.connect(services.InputService.InputChanged, function(input)
                         if input.UserInputType == Enum.UserInputType.MouseMovement then
                             if sliding then
                                 slide(input)
                             end
                         end
-                    end)
+                    end, sliderholder)
 
                     local function set(value)
                         value = math.clamp(value, min, slidermax)
@@ -2120,6 +2750,7 @@ end
 
                         local newsizeX = math.floor(sizeX * (((slidermax - min) / newincrement) * 4)) / (((slidermax - min) / newincrement) * 4)
                         value = math.floor((newsizeX * (slidermax - min) + min) * 20) / 20
+                        currentvalue = value
 
                         fill.Size = UDim2.new(newsizeX, 0, 1, 0)
                         valuelabel.Text = valuetext:gsub("%[value%]", tostring(value))
@@ -2145,7 +2776,9 @@ end
                         set(value)
                     end
 
-                    return slidertypes
+                    return utility.decoratecontrol(slidertypes, sliderholder, function()
+                        return currentvalue
+                    end, set)
                 end
 
                 function sectiontypes:Dropdown(options)
@@ -2180,6 +2813,8 @@ end
                         BackgroundColor3 = Color3.fromRGB(255, 255, 255),
                         Parent = sectioncontent
                     })
+
+                    registercontrol(dropdownholder, name, options.description, tab, opentab, sectionholder)
 
                     local dropdown = utility.create("TextButton", {
                         ZIndex = 10,
@@ -2283,14 +2918,7 @@ end
                     contentframe.DescendantAdded:Connect(function(descendant)
                         if not opened then
                             task.wait()
-                            if not descendant.ClassName:find("UI") then
-                                if descendant.ClassName:find("Text") then
-                                    descendant.TextTransparency = descendant.TextTransparency + 1
-                                    descendant.TextStrokeTransparency = descendant.TextStrokeTransparency + 1
-                                end
-
-                                descendant.BackgroundTransparency = descendant.BackgroundTransparency + 1
-                            end
+                            utility.preparehidden(descendant)
                         end
                     end)
 
@@ -2769,7 +3397,9 @@ end
                         end
                     end
 
-                    return dropdowntypes
+                    return utility.decoratecontrol(dropdowntypes, dropdownholder, function()
+                        return chosen
+                    end, set)
                 end
 
                 function sectiontypes:Multibox(options)
@@ -2808,6 +3438,8 @@ end
                         Font = Enum.Font.SourceSans,
                         Parent = sectioncontent
                     })
+
+                    registercontrol(keybindholder, name, options.description, tab, opentab, sectionholder)
 
                     local icon, grayborder, enablediconholder
                     do
@@ -2964,7 +3596,7 @@ end
                         keytext.TextColor3 = Color3.fromRGB(210, 210, 210)
 
                         local binding
-                        binding = services.InputService.InputBegan:Connect(function(input)
+                        binding = utility.connect(services.InputService.InputBegan, function(input)
                             local key = keys[input.KeyCode] or keys[input.UserInputType]
                             keytext.Text = "[" .. (key or tostring(input.KeyCode):gsub("Enum.KeyCode.", "")) .. "]"
                             keytext.TextColor3 = Color3.fromRGB(180, 180, 180)
@@ -3016,7 +3648,7 @@ end
                                     binding:Disconnect()
                                 end
                             end
-                        end)
+                        end, keybindholder)
                     end
 
                     if not keybindtype or keybindtype:lower() == "hold" then
@@ -3078,7 +3710,7 @@ end
                             flags[toggleflag] = set
                         end
 
-                        services.InputService.InputBegan:Connect(function(input)
+                        utility.connect(services.InputService.InputBegan, function(input)
                             if input.UserInputType == Enum.UserInputType.Keyboard then
                                 if input.KeyCode == keychosen then
                                     toggle()
@@ -3090,11 +3722,11 @@ end
                                     callback(keychosen)
                                 end
                             end
-                        end)
+                        end, keybindholder)
                     end
 
                     if keybindtype and keybindtype:lower() == "hold" then
-                        services.InputService.InputBegan:Connect(function(input)
+                        utility.connect(services.InputService.InputBegan, function(input)
                             if input.UserInputType == Enum.UserInputType.Keyboard then
                                 if input.KeyCode == keychosen then
                                     if holdflag then
@@ -3114,9 +3746,9 @@ end
                                     holdcallback(true)
                                 end
                             end
-                        end)
+                        end, keybindholder)
 
-                        services.InputService.InputEnded:Connect(function(input)
+                        utility.connect(services.InputService.InputEnded, function(input)
                             if input.UserInputType == Enum.UserInputType.Keyboard then
                                 if input.KeyCode == keychosen then
                                     if holdflag then
@@ -3134,11 +3766,11 @@ end
                                     holdcallback(false)
                                 end
                             end
-                        end)
+                        end, keybindholder)
                     end
 
                     if not keybindtype then
-                        services.InputService.InputBegan:Connect(function(input)
+                        utility.connect(services.InputService.InputBegan, function(input)
                             if input.UserInputType == Enum.UserInputType.Keyboard then
                                 if input.KeyCode == keychosen then
                                     callback(keychosen)
@@ -3148,7 +3780,7 @@ end
                                     callback(keychosen)
                                 end
                             end
-                        end)
+                        end, keybindholder)
                     end
 
                     local function setkey(newkey)
@@ -3204,7 +3836,9 @@ end
                         setkey(newkey)
                     end
 
-                    return keybindtypes
+                    return utility.decoratecontrol(keybindtypes, keybindholder, function()
+                        return keychosen
+                    end, setkey)
                 end
 
                 function sectiontypes:ColorPicker(options)
@@ -3212,10 +3846,13 @@ end
                     local name = options.name
                     local default = options.default or Color3.fromRGB(255, 255, 255)
                     local colorpickertype = options.mode
+                    local toggledefault = colorpickertype and colorpickertype:lower() == "toggle" and options.toggledefault
                     local toggleflag = colorpickertype and colorpickertype:lower() == "toggle" and options.togglepointer
                     local togglecallback = colorpickertype and colorpickertype:lower() == "toggle" and options.togglecallback or function() end
                     local flag = options.pointer
                     local callback = options.callback or function() end
+                    local opened = false
+                    local opening = false
 
                     local colorpickerholder = utility.create("Frame", {
                         Size = UDim2.new(1, -5, 0, 14),
@@ -3223,6 +3860,8 @@ end
                         Position = UDim2.new(0, 0, 0, 0),
                         Parent = sectioncontent
                     })
+
+                    registercontrol(colorpickerholder, name, options.description, tab, opentab, sectionholder)
 
                     local enabledcpiconholder
                     do
@@ -3302,18 +3941,7 @@ end
                     colorpickerframe.DescendantAdded:Connect(function(descendant)
                         if not opened then
                             task.wait()
-                            if not descendant.ClassName:find("UI") then
-                                if descendant.ClassName:find("Text") then
-                                    descendant.TextTransparency = descendant.TextTransparency + 1
-                                    descendant.TextStrokeTransparency = descendant.TextStrokeTransparency + 1
-                                end
-
-                                if descendant.ClassName:find("Image") then
-                                    descendant.ImageTransparency = descendant.ImageTransparency + 1
-                                end
-
-                                descendant.BackgroundTransparency = descendant.BackgroundTransparency + 1
-                            end
+                            utility.preparehidden(descendant)
                         end
                         keepHueVisible(descendant)
                     end)
@@ -3737,9 +4365,6 @@ end
                         end
                     end
 
-                    local opened = false
-                    local opening = false
-
                     local function opencolorpicker()
                         if not opening then
                             opening = true
@@ -3828,13 +4453,13 @@ end
                         end
                     end)
 
-                    services.InputService.InputChanged:Connect(function(input)
+                    utility.connect(services.InputService.InputChanged, function(input)
                         if input.UserInputType == Enum.UserInputType.MouseMovement then
                             if slidinghue then
                                 updatehue(input)
                             end
                         end
-                    end)
+                    end, colorpickerholder)
 
                     local function updatesatval(input)
                         local sizeX = math.clamp((input.Position.X - saturationframe.AbsolutePosition.X) / saturationframe.AbsoluteSize.X, 0, 1)
@@ -3873,13 +4498,13 @@ end
                         end
                     end)
 
-                    services.InputService.InputChanged:Connect(function(input)
+                    utility.connect(services.InputService.InputChanged, function(input)
                         if input.UserInputType == Enum.UserInputType.MouseMovement then
                             if slidingsaturation then
                                 updatesatval(input)
                             end
                         end
-                    end)
+                    end, colorpickerholder)
 
                     local function set(color)
                         if type(color) == "table" then
@@ -3972,6 +4597,10 @@ end
                     function colorpickertypes:Set(color)
                         set(color)
                     end
+
+                    return utility.decoratecontrol(colorpickertypes, colorpickerholder, function()
+                        return hsv
+                    end, set)
                 end
 
                 return sectiontypes
@@ -3980,20 +4609,198 @@ end
             return pagetypes
         end
 
+        function windowtypes:ConfigManager(options)
+            options = utility.table(options)
+            local selected
+            local universal = options.universal and true or false
+            local page = self:Page { name = options.name or "Config" }
+            local section = page:Section { name = options.section or "Profiles", side = options.side or "left" }
+            local configname = section:Box {
+                name = "Config name",
+                placeholder = "default",
+                default = options.default or "default",
+                description = "Name used when saving a new profile"
+            }
+            local configlist = section:Dropdown {
+                name = "Saved configs",
+                options = library:ListConfigs(true),
+                description = "Choose a place or universal profile",
+                callback = function(value)
+                    selected = value
+                    if value then
+                        configname:Set(value)
+                    end
+                end
+            }
+
+            local manager = utility.table()
+
+            function manager:Refresh()
+                local configs = library:ListConfigs(true)
+                configlist:Refresh(configs)
+                return configs
+            end
+
+            section:Toggle {
+                name = "Save universally",
+                default = universal,
+                description = "Store this profile outside the current place folder",
+                callback = function(value)
+                    universal = value
+                end
+            }
+
+            section:Button {
+                name = "Save",
+                description = "Save the current control state",
+                callback = function()
+                    local ok, message = library:SaveConfig(configname:Get(), universal)
+                    library:Notify { title = ok and "Config saved" or "Save failed", content = tostring(message), tone = ok and "success" or "error" }
+                    if ok then
+                        manager:Refresh()
+                    end
+                end
+            }
+
+            section:Button {
+                name = "Load",
+                description = "Apply the selected profile to registered controls",
+                callback = function()
+                    local ok, message = library:LoadConfig(selected or configname:Get())
+                    library:Notify { title = ok and "Config loaded" or "Load failed", content = tostring(message), tone = ok and "success" or "error" }
+                end
+            }
+
+            section:Button {
+                name = "Delete",
+                description = "Permanently delete the selected profile",
+                callback = function()
+                    local ok, message = library:DeleteConfig(selected or configname:Get(), universal)
+                    library:Notify { title = ok and "Config deleted" or "Delete failed", content = tostring(message), tone = ok and "warning" or "error" }
+                    if ok then
+                        selected = nil
+                        manager:Refresh()
+                    end
+                end
+            }
+
+            section:Button {
+                name = "Export to clipboard",
+                description = "Copy the current versioned config as JSON",
+                callback = function()
+                    local ok, payload = library:ExportConfig()
+                    if ok and type(setclipboard) == "function" then
+                        local copied, reason = pcall(setclipboard, payload)
+                        library:Notify { title = copied and "Config exported" or "Export failed", content = copied and "Copied to clipboard" or tostring(reason), tone = copied and "success" or "error" }
+                    else
+                        library:Notify { title = "Export failed", content = ok and "clipboard unavailable" or tostring(payload), tone = "error" }
+                    end
+                end
+            }
+
+            section:Button {
+                name = "Import from clipboard",
+                description = "Apply a copied Velvet config without writing a file",
+                callback = function()
+                    if type(getclipboard) ~= "function" then
+                        library:Notify { title = "Import failed", content = "clipboard unavailable", tone = "error" }
+                        return
+                    end
+
+                    local read, payload = pcall(getclipboard)
+                    local ok, message
+                    if read then
+                        ok, message = library:ImportConfig(payload)
+                    else
+                        ok, message = false, payload
+                    end
+                    library:Notify { title = ok and "Config imported" or "Import failed", content = tostring(message), tone = ok and "success" or "error" }
+                end
+            }
+
+            manager.page = page
+            manager.section = section
+            manager.name = configname
+            manager.list = configlist
+            return manager
+        end
+
         return windowtypes
     end
 
     function library:Initialize()
-        if gethui then
-            gui.Parent = gethui()
-        elseif syn and syn.protect_gui then
-            syn.protect_gui(gui)
-            gui.Parent = services.CoreGui
+        local function attach(parent)
+            if not parent then
+                return false
+            end
+
+            return pcall(function()
+                gui.Parent = parent
+            end)
         end
+
+        if type(gethui) == "function" then
+            local ok, parent = pcall(gethui)
+            if ok and attach(parent) then
+                return gui
+            end
+        end
+
+        if syn and type(syn.protect_gui) == "function" then
+            pcall(syn.protect_gui, gui)
+            if attach(services.CoreGui) then
+                return gui
+            end
+        end
+
+        local players = services.Players
+        local player = players.LocalPlayer or players.PlayerAdded:Wait()
+        attach(player:WaitForChild("PlayerGui"))
+
+        return gui
     end
 
     function library:Init()
-        library:Initialize()
+        return library:Initialize()
+    end
+
+    function library:SetToggleKey(key)
+        if typeof(key) == "EnumItem" then
+            library.keybind = key
+            return true
+        end
+
+        return false
+    end
+
+    function library:Destroy()
+        for index = #connections, 1, -1 do
+            local connection = connections[index]
+            pcall(function()
+                connection:Disconnect()
+            end)
+            connections[index] = nil
+        end
+
+        table.clear(flags)
+        table.clear(library.flags)
+        if gui then
+            gui:Destroy()
+        end
+    end
+
+    utility.connect(services.InputService.InputBegan, function(input, processed)
+        if processed or services.InputService:GetFocusedTextBox() then
+            return
+        end
+
+        if input.KeyCode == library.keybind and type(library.Toggle) == "function" then
+            library:Toggle()
+        end
+    end)
+
+    function library:Unload()
+        return self:Destroy()
     end
 end
 
