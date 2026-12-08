@@ -129,6 +129,32 @@ do
         return anim
     end
 
+    local TWEEN_BATCH = 20
+    local function tweenDescendant(d, delta)
+        if not d.ClassName:find("UI") then
+            if d.ClassName:find("Text") then
+                utility.tween(d, { 0.2 }, { BackgroundTransparency = d.BackgroundTransparency + delta, TextTransparency = d.TextTransparency + delta, TextStrokeTransparency = d.TextStrokeTransparency + delta })
+            elseif d.ClassName:find("Image") then
+                utility.tween(d, { 0.2 }, { BackgroundTransparency = d.BackgroundTransparency + delta, ImageTransparency = d.ImageTransparency + delta })
+            elseif d.ClassName:find("Scrolling") then
+                utility.tween(d, { 0.2 }, { BackgroundTransparency = d.BackgroundTransparency + delta, ScrollBarImageTransparency = d.ScrollBarImageTransparency + delta })
+            else
+                utility.tween(d, { 0.2 }, { BackgroundTransparency = d.BackgroundTransparency + delta })
+            end
+        end
+    end
+    local function tweenDescendantsBatched(descendants, delta)
+        local i = 1
+        local function batch()
+            for j = i, math.min(i + TWEEN_BATCH - 1, #descendants) do
+                pcall(tweenDescendant, descendants[j], delta)
+            end
+            i = i + TWEEN_BATCH
+            if i <= #descendants then task.defer(batch) end
+        end
+        task.defer(batch)
+    end
+
     function utility.makevisible(obj, bool)
         if bool == false then
             local tween
@@ -149,19 +175,7 @@ do
                 obj.Visible = false
             end)
 
-            for _, descendant in next, obj:GetDescendants() do
-                if not descendant.ClassName:find("UI") then
-                    if descendant.ClassName:find("Text") then
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency + 1, TextTransparency = descendant.TextTransparency + 1, TextStrokeTransparency = descendant.TextStrokeTransparency + 1 })
-                    elseif descendant.ClassName:find("Image") then
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency + 1, ImageTransparency = descendant.ImageTransparency + 1 })
-                    elseif descendant.ClassName:find("Scrolling") then
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency + 1, ScrollBarImageTransparency = descendant.ScrollBarImageTransparency + 1 })
-                    else
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency + 1 })
-                    end
-                end
-            end
+            tweenDescendantsBatched(obj:GetDescendants(), 1)
 
             return tween
         elseif bool == true then
@@ -181,19 +195,7 @@ do
                 end
             end
 
-            for _, descendant in next, obj:GetDescendants() do
-                if not descendant.ClassName:find("UI") then
-                    if descendant.ClassName:find("Text") then
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency - 1, TextTransparency = descendant.TextTransparency - 1, TextStrokeTransparency = descendant.TextStrokeTransparency - 1 })
-                    elseif descendant.ClassName:find("Image") then
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency - 1, ImageTransparency = descendant.ImageTransparency - 1 })
-                    elseif descendant.ClassName:find("Scrolling") then
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency - 1, ScrollBarImageTransparency = descendant.ScrollBarImageTransparency - 1 })
-                    else
-                        utility.tween(descendant, { 0.2 }, { BackgroundTransparency = descendant.BackgroundTransparency - 1 })
-                    end
-                end
-            end
+            tweenDescendantsBatched(obj:GetDescendants(), -1)
 
             return tween
         end
@@ -258,7 +260,11 @@ do
         end
     end
 
-    local gui = utility.create("ScreenGui", {})
+    local gui = utility.create("ScreenGui", {
+        IgnoreGuiInset = true,
+        ResetOnSpawn = false,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    })
 
     local flags = {}
 
@@ -3984,12 +3990,35 @@ end
     end
 
     function library:Initialize()
-        if gethui then
-            gui.Parent = gethui()
-        elseif syn and syn.protect_gui then
-            syn.protect_gui(gui)
-            gui.Parent = services.CoreGui
+        local function attach(parent)
+            if not parent then
+                return false
+            end
+
+            return pcall(function()
+                gui.Parent = parent
+            end)
         end
+
+        if type(gethui) == "function" then
+            local ok, parent = pcall(gethui)
+            if ok and attach(parent) then
+                return gui
+            end
+        end
+
+        if syn and type(syn.protect_gui) == "function" then
+            pcall(syn.protect_gui, gui)
+            if attach(services.CoreGui) then
+                return gui
+            end
+        end
+
+        local players = services.Players
+        local player = players.LocalPlayer or players.PlayerAdded:Wait()
+        attach(player:WaitForChild("PlayerGui"))
+
+        return gui
     end
 
     function library:Init()
