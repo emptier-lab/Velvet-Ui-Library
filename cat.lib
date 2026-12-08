@@ -264,7 +264,7 @@ do
     local gui = utility.create("ScreenGui", {
         IgnoreGuiInset = true,
         ResetOnSpawn = false,
-        ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        ZIndexBehavior = Enum.ZIndexBehavior.Global
     })
 
     local flags = {}
