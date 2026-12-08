@@ -38,6 +38,7 @@ do
 
     function utility.create(class, properties)
         local obj = Instance.new(class)
+        if class == "TextButton" and properties.Text == nil then obj.Text = "" end
 
         local forced = {
             AutoButtonColor = false
@@ -688,7 +689,7 @@ do
                 Position = UDim2.new(0, -1, 0, -1),
                 BorderSizePixel = 0,
                 BackgroundColor3 = Color3.fromRGB(50, 50, 50),
-                Parent = title
+                Parent = tabtoggle
             })
 
             pagetoggles[tabtoggle] = {}
@@ -863,7 +864,7 @@ do
 
                 local title = utility.create("TextLabel", {
                     ZIndex = 8,
-                    Size = UDim2.new(0, 0, 0, 14),
+                    Size = UDim2.new(1, -12, 0, 14),
                     BorderColor3 = Color3.fromRGB(50, 50, 50),
                     BackgroundTransparency = 1,
                     Position = UDim2.new(0, 6, 0, 3),
