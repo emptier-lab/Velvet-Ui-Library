@@ -258,7 +258,11 @@ do
         end
     end
 
-    local gui = utility.create("ScreenGui", {})
+    local gui = utility.create("ScreenGui", {
+        IgnoreGuiInset = true,
+        ResetOnSpawn = false,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    })
 
     local flags = {}
 
@@ -3984,12 +3988,35 @@ end
     end
 
     function library:Initialize()
-        if gethui then
-            gui.Parent = gethui()
-        elseif syn and syn.protect_gui then
-            syn.protect_gui(gui)
-            gui.Parent = services.CoreGui
+        local function attach(parent)
+            if not parent then
+                return false
+            end
+
+            return pcall(function()
+                gui.Parent = parent
+            end)
         end
+
+        if type(gethui) == "function" then
+            local ok, parent = pcall(gethui)
+            if ok and attach(parent) then
+                return gui
+            end
+        end
+
+        if syn and type(syn.protect_gui) == "function" then
+            pcall(syn.protect_gui, gui)
+            if attach(services.CoreGui) then
+                return gui
+            end
+        end
+
+        local players = services.Players
+        local player = players.LocalPlayer or players.PlayerAdded:Wait()
+        attach(player:WaitForChild("PlayerGui"))
+
+        return gui
     end
 
     function library:Init()
